@@ -10,7 +10,7 @@ import base64
 # ==========================================
 # 1. الإعدادات الأساسية
 # ==========================================
-TELEGRAM_TOKEN = "8180650384:AAFxBK3_pLpQl1dbD6R_1mafJyDNWrHw67M"
+TELEGRAM_TOKEN = "8180650384:8180650384:AAEBljmZjreX2ScWWsjJZFe-pPSPdVi6Qjk"
 GROQ_API_KEY   = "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"
 ADMIN_ID = 8456056018
 CHANNEL_LINK = "https://t.me/Eror_7"
