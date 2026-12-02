@@ -11,7 +11,7 @@ import base64
 # 1. الإعدادات الأساسية
 # ==========================================
 TELEGRAM_TOKEN = "8180650384:AAF7EDLR3AE2b5inCipmekQ6_Fr_OkBRjiI"
-GROQ_API_KEY   = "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"
+GROQ_API_KEY   = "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"
 ADMIN_ID = 8456056018
 CHANNEL_LINK = "https://t.me/Eror_7"
 GROQ_MODEL = "qwen/qwen3.8-27b" 
