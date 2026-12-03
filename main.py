@@ -234,9 +234,11 @@ def auto_verify_channel(message: ChatMemberUpdated):
                 f"<b>↺ يمكنك الآن العودة للبوت وإدارة قناتك بسهولة.</b>"
             )
             markup = InlineKeyboardMarkup().add(InlineKeyboardButton("العودة للقائمة الرئيسية", callback_data="main_menu"))
-            bot.send_message(user_id, text, reply_markup=markup, parse_mode='HTML')
-            send_admin_notification(message.from_user, "promote", "تم رفع البوت مشرفاً في قناة جديدة (تلقائي)")
-        except Exception as e:
+         bot.send_message(user_id, text, reply_markup=markup, parse_mode='HTML')
+        send_admin_notification(message.from_user, "promote", "تم رفع البوت مشرفاً في قناة جديدة (تلقائي)")
+except Exception as e:
+    print(f"Error: {e}")
+
             # ==========================================
 # 5. أوامر البداية
 # ==========================================
