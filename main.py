@@ -10,13 +10,12 @@ import base64
 # ==========================================
 # 1. الإعدادات الأساسية
 # ==========================================
-# يفضل استخدام متغيرات البيئة في RelaxNet، لكن وضعتها هنا لتسهيل النسخ
 TELEGRAM_TOKEN = "8180650384:AAF7EDLR3AE2b5inCipmekQ6_Fr_OkBRjiI"
 GROQ_API_KEY   = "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"
 ADMIN_ID = 8456056018
 CHANNEL_LINK = "https://t.me/Eror_7"
 GROQ_MODEL = "qwen/qwen3.8-27b" 
-BOT_VERSION = "2.0.0"
+BOT_VERSION = "2.1.0"
 
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = Groq(api_key=GROQ_API_KEY)
@@ -209,23 +208,25 @@ def send_admin_notification(user, action_type, custom_text):
     mention = get_mention(user)
     markup = InlineKeyboardMarkup().add(InlineKeyboardButton(user.first_name, url=f"tg://user?id={user.id}"))
     text = f"<b>{custom_text}</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ الاسم:</b> {mention}\n<b>↺ المعرف:</b> @{user.username if user.username else 'لا يوجد'}\n<b>↺ الآيدي:</b> <code>{user.id}</code>\n<b>↺ العدد الإجمالي:</b> <code>{count}</code>"
-    try: bot.send_message(ADMIN_ID, text, reply_markup=markup, parse_mode='HTML')
-    except: pass
+    try: 
+        bot.send_message(ADMIN_ID, text, reply_markup=markup, parse_mode='HTML')
+    except: 
+        pass
 
 # ==========================================
-# 4.5 🛡️ نظام التحقق التلقائي الجديد
+# 4.5 🛡️ نظام التحقق التلقائي
 # ==========================================
 @bot.my_chat_member_handler()
 def auto_verify_channel(message: ChatMemberUpdated):
     if message.new_chat_member.status == 'administrator':
-        chat_id = message.chat.id
-        user_id = message.from_user.id
-        chat_title = message.chat.title or "قناة بدون اسم"
-        
-        user_channels[str(user_id)] = str(chat_id)
-        save_json("user_channels.json", user_channels)
-        
         try:
+            chat_id = message.chat.id
+            user_id = message.from_user.id
+            chat_title = message.chat.title or "قناة بدون اسم"
+            
+            user_channels[str(user_id)] = str(chat_id)
+            save_json("user_channels.json", user_channels)
+            
             text = (
                 f"<b>تم التحقق التلقائي بنجاح ✅</b>\n"
                 f"<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n"
@@ -234,11 +235,10 @@ def auto_verify_channel(message: ChatMemberUpdated):
                 f"<b>↺ يمكنك الآن العودة للبوت وإدارة قناتك بسهولة.</b>"
             )
             markup = InlineKeyboardMarkup().add(InlineKeyboardButton("العودة للقائمة الرئيسية", callback_data="main_menu"))
-         bot.send_message(user_id, text, reply_markup=markup, parse_mode='HTML')
-        send_admin_notification(message.from_user, "promote", "تم رفع البوت مشرفاً في قناة جديدة (تلقائي)")
-except Exception as e:
-    print(f"Error: {e}")
-
+            bot.send_message(user_id, text, reply_markup=markup, parse_mode='HTML')
+            send_admin_notification(message.from_user, "promote", "تم رفع البوت مشرفاً في قناة جديدة (تلقائي)")
+        except Exception as e:
+            print(f"Error in auto_verify_channel: {e}")
             # ==========================================
 # 5. أوامر البداية
 # ==========================================
@@ -265,7 +265,6 @@ def send_welcome(message):
         markup.add(InlineKeyboardButton("تحقق من الاشتراك", callback_data="check_sub"))
         return send_temp(message.chat.id, user_id, f"<b>بوابة مغلقة</b>\n\n<b>عذراً {mention}، يجب عليك الاشتراك في القنوات التالية أولاً لتتمكن من استخدام البوت.</b>", markup, media_key="force_sub")
     
-    # الزر الجديد للتحقق التلقائي
     bot_username = bot.get_me().username
     add_to_channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=post_messages+edit_messages+delete_messages"
     
@@ -881,7 +880,7 @@ def trigger_animation_mode(call):
     send_or_edit(call, MENU_TEXTS["waiting_for_animation"], markup, media_key="create")
 
 # ==========================================
-# 10. الإعلانات والدردشة والتشغيل النهائي
+# 10. الإعلانات والدردشة
 # ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "menu_tools")
 def menu_tools(call):
@@ -959,7 +958,7 @@ def leave_channel(call):
     section_channels(call)
 
 # ==========================================
-# 11. المعالج الشامل للوسائط والتشغيل النهائي
+# 11. المعالج الشامل للوسائط والتشغيل
 # ==========================================
 @bot.message_handler(content_types=['photo', 'video', 'video_note', 'animation'])
 def handle_media(message):
@@ -1006,4 +1005,3 @@ def handle_media(message):
 # ==========================================
 print("Red World Bot is running...")
 bot.infinity_polling()
-            print(f"خطأ في إرسال رسالة التحقق التلقائي: {e}")
