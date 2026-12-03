@@ -1,5 +1,5 @@
 import telebot
-from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
+from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ChatMemberUpdated
 from groq import Groq
 import time, json, os, io, re, html
 from mutagen.mp3 import MP3
@@ -10,6 +10,7 @@ import base64
 # ==========================================
 # 1. الإعدادات الأساسية
 # ==========================================
+# يفضل استخدام متغيرات البيئة في RelaxNet، لكن وضعتها هنا لتسهيل النسخ
 TELEGRAM_TOKEN = "8180650384:AAF7EDLR3AE2b5inCipmekQ6_Fr_OkBRjiI"
 GROQ_API_KEY   = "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"
 ADMIN_ID = 8456056018
@@ -78,11 +79,8 @@ bot_settings = load_json(SETTINGS_FILE, default_bot_settings.copy())
 if "logged_users" not in bot_settings: bot_settings["logged_users"] = []
 if "published_count" not in stats: stats["published_count"] = 0
 
-def get_default_settings():
-    return {"status": "ON", "category": "فلسفي", "language": "عربي", "hashtags": "#RedWorld #عالم_الأحمر"}
-
 # ==========================================
-# 3. الكليشات
+# 3. الكليشات (النصوص)
 # ==========================================
 MENU_TEXTS = {
     "main_menu": "<b>لوحة التحكم الرئيسية</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>مرحباً بك في مركز التحكم.</b>\n<b>اختر القسم المناسب من الأزرار أدناه.</b>\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>",
@@ -98,7 +96,7 @@ MENU_TEXTS = {
     "waiting_for_photo": "<b>في انتظار الصورة:</b>\n\n<b>↺ يرجى إرسال الصورة الآن.</b>",
     "waiting_for_video": "<b>في انتظار الفيديو:</b>\n\n<b>↺ يرجى إرسال الفيديو الآن.</b>",
     "waiting_for_animation": "<b>في انتظار المتحركة:</b>\n\n<b>↺ يرجى إرسال الصورة المتحركة (GIF) الآن.</b>",
-    "welcome": "<b>بوابة عالم الأحمر</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>مرحباً بك في R W | Bot</b>\n\n<b>↺ تصميم المحتوى:</b> <b>صور وفيديوهات.</b>\n<b>↺ التوليد النصي:</b> <b>إعلانات وحقوق.</b>\n<b>↺ حماية القنوات:</b> <b>اشتراك إجباري.</b>\n<b>↺ دردشة مباشرة:</b> <b>مع الذكاء الاصطناعي.</b>\n\n<b>↺ اضغط على زر التحقق للبدء.</b>\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>",
+    "welcome": "<b>بوابة عالم الأحمر</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>مرحباً بك في R W | Bot</b>\n\n<b>↺ تصميم المحتوى:</b> <b>صور وفيديوهات.</b>\n<b>↺ التوليد النصي:</b> <b>إعلانات وحقوق.</b>\n<b>↺ حماية القنوات:</b> <b>اشتراك إجباري.</b>\n<b>↺ دردشة مباشرة:</b> <b>مع الذكاء الاصطناعي.</b>\n\n<b>↺ اضغط على الزر أدناه للبدء.</b>\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>",
     "admin_panel": "<b>لوحة المطور</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ الإحصائيات:</b> <b>أرقام البوت.</b>\n<b>↺ قنوات الاشتراك:</b> <b>إدارة القنوات.</b>\n<b>↺ الإعدادات:</b> <b>البوت والإشعارات.</b>\n<b>↺ الإذاعة:</b> <b>رسالة للجميع.</b>\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>"
 }
 
@@ -215,14 +213,32 @@ def send_admin_notification(user, action_type, custom_text):
     except: pass
 
 # ==========================================
-# 4.5 🛡️ معالج الحماية من الأزرار القديمة (Callbacks)
+# 4.5 🛡️ نظام التحقق التلقائي الجديد
 # ==========================================
-@bot.callback_query_handler(func=lambda call: not call.message)
-def handle_stale_callbacks(call):
-    bot.answer_callback_query(call.id, "انتهت صلاحية هذه الرسالة، يرجى إرسال /start للبدء من جديد.", show_alert=True)
-
-# ==========================================
-# 5. أوامر البداية والتحقق
+@bot.my_chat_member_handler()
+def auto_verify_channel(message: ChatMemberUpdated):
+    if message.new_chat_member.status == 'administrator':
+        chat_id = message.chat.id
+        user_id = message.from_user.id
+        chat_title = message.chat.title or "قناة بدون اسم"
+        
+        user_channels[str(user_id)] = str(chat_id)
+        save_json("user_channels.json", user_channels)
+        
+        try:
+            text = (
+                f"<b>تم التحقق التلقائي بنجاح ✅</b>\n"
+                f"<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n"
+                f"<b>↺ القناة:</b> {chat_title}\n"
+                f"<b>↺ الآيدي:</b> <code>{chat_id}</code>\n\n"
+                f"<b>↺ يمكنك الآن العودة للبوت وإدارة قناتك بسهولة.</b>"
+            )
+            markup = InlineKeyboardMarkup().add(InlineKeyboardButton("العودة للقائمة الرئيسية", callback_data="main_menu"))
+            bot.send_message(user_id, text, reply_markup=markup, parse_mode='HTML')
+            send_admin_notification(message.from_user, "promote", "تم رفع البوت مشرفاً في قناة جديدة (تلقائي)")
+        except Exception as e:
+            # ==========================================
+# 5. أوامر البداية
 # ==========================================
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
@@ -247,8 +263,12 @@ def send_welcome(message):
         markup.add(InlineKeyboardButton("تحقق من الاشتراك", callback_data="check_sub"))
         return send_temp(message.chat.id, user_id, f"<b>بوابة مغلقة</b>\n\n<b>عذراً {mention}، يجب عليك الاشتراك في القنوات التالية أولاً لتتمكن من استخدام البوت.</b>", markup, media_key="force_sub")
     
+    # الزر الجديد للتحقق التلقائي
+    bot_username = bot.get_me().username
+    add_to_channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=post_messages+edit_messages+delete_messages"
+    
     markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("التحقق من الرفع", callback_data="verify_channel"),
+        InlineKeyboardButton("أضف البوت لقناتك (تحقق تلقائي)", url=add_to_channel_url),
         InlineKeyboardButton("المبرمج", url=f"tg://user?id={ADMIN_ID}"))
     
     welcome_text = MENU_TEXTS["welcome"].replace("مرحباً بك", f"مرحباً بك {mention}")
@@ -264,50 +284,8 @@ def check_sub(call):
     else: 
         bot.answer_callback_query(call.id, "لم تشترك في جميع القنوات بعد.", show_alert=True)
 
-@bot.callback_query_handler(func=lambda call: "verify_channel" in call.data)
-def verify_channel(call):
-    bot.answer_callback_query(call.id, "جاري الفحص...")
-    uid = call.from_user.id
-    channel_id = user_channels.get(str(uid))
-    if not channel_id:
-        clear_temp(call.message.chat.id, uid)
-        safe_delete(call.message.chat.id, call.message.message_id)
-        msg = send_temp(call.message.chat.id, uid, "<b>أرسل معرف القناة:</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="main_menu")))
-        bot.register_next_step_handler(msg, manual_verify, uid, msg.message_id)
-    else: 
-        perform_verification(call.message.chat.id, uid, channel_id, call.message.message_id)
-
-def manual_verify(message, user_id, msg_id_to_delete):
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or message.text == "إلغاء": return
-    clear_temp(message.chat.id, user_id)
-    channel_input = message.text.strip()
-    if not channel_input.startswith('@'): channel_input = '@' + channel_input
-    is_new = str(user_id) not in user_channels
-    user_channels[str(user_id)] = channel_input
-    save_json("user_channels.json", user_channels)
-    safe_delete(message.chat.id, msg_id_to_delete)
-    perform_verification(message.chat.id, user_id, channel_input, None, is_new)
-
-def perform_verification(chat_id, user_id, channel_id, msg_id_to_delete, is_new=False):
-    msg = send_temp(chat_id, user_id, "<b>جاري الفحص...</b>")
-    try:
-        chat_info = bot.get_chat(channel_id)
-        bot_member = bot.get_chat_member(channel_id, bot.get_me().id)
-        if bot_member.status in ['administrator', 'creator'] and getattr(bot_member, 'can_post_messages', False):
-            safe_delete(chat_id, msg.message_id)
-            if msg_id_to_delete: safe_delete(chat_id, msg_id_to_delete)
-            clear_temp(chat_id, user_id)
-            if is_new: send_admin_notification(bot.get_chat(user_id), "promote", "تم رفع البوت مشرفاً في قناة جديدة")
-            markup = get_main_panel(user_id)
-            send_temp(chat_id, user_id, MENU_TEXTS["main_menu"], markup, media_key="welcome")
-        else:
-            bot.edit_message_text("<b>فشل:</b> البوت ليس مشرفاً أو لا يملك صلاحية النشر.", chat_id=chat_id, message_id=msg.message_id, reply_markup=InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="main_menu")), parse_mode='HTML')
-    except Exception as e:
-        bot.edit_message_text(f"<b>خطأ:</b> {e}", chat_id=chat_id, message_id=msg.message_id, reply_markup=InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="main_menu")), parse_mode='HTML')
-
 # ==========================================
-# 6. لوحة التحكم الرئيسية (الأقسام)
+# 6. لوحة التحكم الرئيسية
 # ==========================================
 def get_main_panel(user_id): 
     markup = InlineKeyboardMarkup(row_width=1)
@@ -343,8 +321,11 @@ def section_production(call):
 
 @bot.callback_query_handler(func=lambda call: call.data == "section_channels")
 def section_channels(call):
+    bot_username = bot.get_me().username
+    add_to_channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=post_messages+edit_messages+delete_messages"
+    
     markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("التحقق من الرفع", callback_data="verify_channel"),
+        InlineKeyboardButton("أضف البوت لقناتك (تحقق تلقائي)", url=add_to_channel_url),
         InlineKeyboardButton("إضافة قناة نشر", callback_data="user_add_publish_channel"),
         InlineKeyboardButton("مغادرة القناة", callback_data="leave_channel"),
         InlineKeyboardButton("رجوع", callback_data="main_menu")
@@ -436,7 +417,6 @@ def bot_glance(call):
     )
     markup = InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_system"))
     send_or_edit(call, text, markup, media_key="welcome")
-    
 
 @bot.callback_query_handler(func=lambda call: call.data == "invite_link")
 def invite_link(call):
@@ -710,8 +690,7 @@ def do_broadcast(message, msg_id_to_delete):
         except: failed += 1
     safe_delete(message.chat.id, msg_id_to_delete)
     bot.edit_message_text(f"<b>تم الإرسال لـ {success} مستخدم.\nفشل لـ {failed}.</b>", chat_id=message.chat.id, message_id=msg.message_id, reply_markup=InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="admin_panel")), parse_mode='HTML')
-
-# ==========================================
+    # ==========================================
 # 8. المحظورين والأزرار المخصصة
 # ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "admin_banned")
@@ -870,7 +849,7 @@ def execute_delete_btn(call):
     admin_custom_buttons(call)
 
 # ==========================================
-# 9. إنشاء المحتوى (صورة، فيديو، متحركة)
+# 9. إنشاء المحتوى
 # ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "menu_create")
 def menu_create(call):
@@ -900,7 +879,7 @@ def trigger_animation_mode(call):
     send_or_edit(call, MENU_TEXTS["waiting_for_animation"], markup, media_key="create")
 
 # ==========================================
-# 10. نظام الإعلانات المتطور
+# 10. الإعلانات والدردشة والتشغيل النهائي
 # ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "menu_tools")
 def menu_tools(call):
@@ -910,308 +889,6 @@ def menu_tools(call):
         InlineKeyboardButton("رجوع", callback_data="section_production"))
     send_or_edit(call, MENU_TEXTS["menu_tools"], markup, media_key="tools")
 
-@bot.callback_query_handler(func=lambda call: call.data == "start_ad_builder")
-def start_ad_builder(call):
-    uid = call.from_user.id
-    ad_builder_state[uid] = {'step': 'waiting_ad_text', 'buttons': []}
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-    send_or_edit(call, MENU_TEXTS["start_ad_builder"], markup, media_key="tools")
-
-@bot.message_handler(func=lambda m: m.from_user.id in ad_builder_state and ad_builder_state[m.from_user.id].get('step') in ['waiting_ad_text', 'waiting_ad_btn_text', 'waiting_ad_btn_url'], content_types=['text'])
-def ad_builder_text_steps(message):
-    uid = message.from_user.id
-    data = ad_builder_state[uid]
-    step = data['step']
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or message.text == "إلغاء": return
-    clear_temp(message.chat.id, uid)
-    
-    if step == 'waiting_ad_text':
-        data['ad_text'] = message.text.strip()
-        data['step'] = 'waiting_ad_btn_text'
-        data['temp_btn_text'] = None
-        markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-        msg = send_temp(message.chat.id, uid, "<b>أرسل اسم الزر الأول (النص الذي سيظهر عليه):</b>", markup)
-        bot.register_next_step_handler(msg, ad_builder_text_steps)
-    elif step == 'waiting_ad_btn_text':
-        data['temp_btn_text'] = message.text.strip()
-        data['step'] = 'waiting_ad_btn_url'
-        markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-        msg = send_temp(message.chat.id, uid, "<b>أرسل رابط الزر الأول (يبدأ بـ http أو tg):</b>", markup)
-        bot.register_next_step_handler(msg, ad_builder_text_steps)
-    elif step == 'waiting_ad_btn_url':
-        link = message.text.strip()
-        if not (link.startswith("http://") or link.startswith("https://") or link.startswith("tg://")):
-            return send_temp(message.chat.id, uid, "<b>الرابط غير صحيح. يجب أن يبدأ بـ http أو https أو tg.</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools")))
-        
-        data['buttons'].append({'text': data['temp_btn_text'], 'url': link})
-        data['temp_btn_text'] = None
-        data['step'] = 'waiting_ad_more_btns'
-        
-        markup = InlineKeyboardMarkup(row_width=1).add(
-            InlineKeyboardButton("إضافة زر آخر", callback_data="ad_add_more_btn"),
-            InlineKeyboardButton("تخطي وإكمال الإعداد", callback_data="ad_skip_btns"),
-            InlineKeyboardButton("إلغاء الإعلان", callback_data="menu_tools"))
-        
-        text = f"<b>تم إضافة الزر ({len(data['buttons'])}).</b>\n\n<b>هل تريد إضافة زر آخر أم تخطي؟</b>"
-        send_temp(message.chat.id, uid, text, markup)
-
-@bot.callback_query_handler(func=lambda call: call.data == "ad_add_more_btn")
-def ad_add_more_btn(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return
-    ad_builder_state[uid]['step'] = 'waiting_ad_btn_text'
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-    msg = send_or_edit(call, "<b>أرسل اسم الزر الجديد:</b>", markup)
-    bot.register_next_step_handler(msg, ad_builder_text_steps)
-
-@bot.callback_query_handler(func=lambda call: call.data == "ad_skip_btns")
-def ad_skip_btns(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return
-    data = ad_builder_state[uid]
-    data['step'] = 'waiting_ad_media_type'
-    
-    markup = InlineKeyboardMarkup(row_width=2).add(
-        InlineKeyboardButton("صورة", callback_data="ad_media_photo"),
-        InlineKeyboardButton("فيديو", callback_data="ad_media_video"),
-        InlineKeyboardButton("تخطي الوسائط (نشر نصي فقط)", callback_data="ad_skip_media"),
-        InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-    send_or_edit(call, MENU_TEXTS["ad_media_type"], markup, media_key="ad_media")
-
-@bot.callback_query_handler(func=lambda call: call.data == "ad_media_photo")
-def ad_media_photo(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return
-    ad_builder_state[uid]['media_type'] = 'photo'
-    ad_builder_state[uid]['step'] = 'waiting_ad_media_file'
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-    send_or_edit(call, "<b>أرسل الصورة الآن:</b>", markup)
-
-@bot.callback_query_handler(func=lambda call: call.data == "ad_media_video")
-def ad_media_video(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return
-    ad_builder_state[uid]['media_type'] = 'video'
-    ad_builder_state[uid]['step'] = 'waiting_ad_media_file'
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools"))
-    send_or_edit(call, "<b>أرسل الفيديو الآن:</b>", markup)
-
-@bot.callback_query_handler(func=lambda call: call.data == "ad_skip_media")
-def ad_skip_media(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return
-    data = ad_builder_state[uid]
-    data['media_type'] = 'none'
-    data['file_id'] = None
-    data['step'] = 'waiting_ad_channel'
-    show_ad_channel_selection(call, uid)
-
-def show_ad_channel_selection(call, uid):
-    data = ad_builder_state[uid]
-    if publish_channels:
-        markup = InlineKeyboardMarkup(row_width=1)
-        for i, ch in enumerate(publish_channels):
-            markup.add(InlineKeyboardButton(ch['name'], callback_data=f"ad_pub_ch_{i}"))
-        markup.add(InlineKeyboardButton("إلغاء الإعلان", callback_data="menu_tools"))
-        send_or_edit(call, "<b>اختر قناة النشر للإعلان:</b>", markup)
-    else:
-        linked = user_channels.get(str(uid))
-        if not linked:
-            bot.answer_callback_query(call.id, "لم تقم بربط قناة ولا توجد قنوات نشر مضافة!", show_alert=True)
-            del ad_builder_state[uid]
-            return
-        data['target_channel'] = linked
-        show_ad_final_preview(call, uid, linked)
-
-def show_ad_final_preview(call, uid, target_channel):
-    data = ad_builder_state[uid]
-    data['step'] = 'waiting_ad_confirmation'
-    markup = InlineKeyboardMarkup(row_width=1)
-    for btn in data.get('buttons', []):
-        markup.add(InlineKeyboardButton(btn['text'], url=btn['url']))
-    markup.add(InlineKeyboardButton("نعم، تأكيد النشر ✅", callback_data=f"ad_confirm_yes_{uid}"))
-    markup.add(InlineKeyboardButton("تعديل الكليشة 📝", callback_data=f"ad_confirm_edit_{uid}"))
-    markup.add(InlineKeyboardButton("لا، إلغاء ❌", callback_data=f"ad_confirm_no_{uid}"))
-    
-    proposed_caption = data['ad_text']
-    media_type = data.get('media_type', 'none')
-    file_id = data.get('file_id')
-    
-    if media_type == 'photo' and file_id:
-        bot.send_photo(call.message.chat.id, file_id, caption=proposed_caption, reply_markup=markup, parse_mode='HTML')
-    elif media_type == 'video' and file_id:
-        bot.send_video(call.message.chat.id, file_id, caption=proposed_caption, reply_markup=markup, parse_mode='HTML')
-    else:
-        send_or_edit(call, f"<b>معاينة الإعلان (نصي فقط):</b>\n\n{proposed_caption}", markup)
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("ad_pub_ch_"))
-def ad_publish_channel_selected(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return
-    idx = int(call.data.replace("ad_pub_ch_", ""))
-    if idx >= len(publish_channels):
-        return bot.answer_callback_query(call.id, "قناة غير صالحة.", show_alert=True)
-    target = publish_channels[idx]['id']
-    ad_builder_state[uid]['target_channel'] = target
-    bot.answer_callback_query(call.id, f"تم اختيار: {publish_channels[idx]['name']}")
-    safe_delete(call.message.chat.id, call.message.message_id)
-    show_ad_final_preview(call, uid, target)
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("ad_confirm_"))
-def ad_confirm_handler(call):
-    uid = call.from_user.id
-    if uid not in ad_builder_state: return bot.answer_callback_query(call.id, "انتهت الجلسة.", show_alert=True)
-    data = ad_builder_state[uid]
-    action = call.data.split("_")[2]
-    
-    if action == "no":
-        del ad_builder_state[uid]
-        bot.answer_callback_query(call.id, "تم إلغاء الإعلان.")
-        safe_delete(call.message.chat.id, call.message.message_id)
-        markup = get_main_panel(uid)
-        send_temp(call.message.chat.id, uid, MENU_TEXTS["main_menu"], markup, media_key="welcome")
-        return
-    
-    if action == "edit":
-        data['step'] = 'waiting_ad_text'
-        bot.answer_callback_query(call.id)
-        safe_delete(call.message.chat.id, call.message.message_id)
-        send_temp(call.message.chat.id, uid, "<b>أرسل الكليشة الجديدة للإعلان:</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="menu_tools")))
-        return
-    
-    if action == "yes":
-        target = data.get('target_channel') or user_channels.get(str(uid))
-        if not target:
-            return bot.answer_callback_query(call.id, "لم يتم تحديد قناة النشر!", show_alert=True)
-        try:
-            markup = InlineKeyboardMarkup(row_width=1)
-            for btn in data.get('buttons', []):
-                markup.add(InlineKeyboardButton(btn['text'], url=btn['url']))
-            reply_markup = markup if data.get('buttons') else None
-            media_type = data.get('media_type', 'none')
-            file_id = data.get('file_id')
-            
-            if media_type == 'photo' and file_id:
-                bot.send_photo(target, file_id, caption=data['ad_text'], reply_markup=reply_markup, parse_mode='HTML')
-            elif media_type == 'video' and file_id:
-                bot.send_video(target, file_id, caption=data['ad_text'], reply_markup=reply_markup, parse_mode='HTML')
-            else:
-                bot.send_message(target, data['ad_text'], reply_markup=reply_markup, parse_mode='HTML')
-            
-            stats["published_count"] += 1
-            save_json("stats.json", stats)
-            bot.answer_callback_query(call.id, "تم النشر بنجاح ✅", show_alert=True)
-        except Exception as e:
-            bot.answer_callback_query(call.id, f"خطأ أثناء النشر: {e}", show_alert=True)
-        del ad_builder_state[uid]
-        safe_delete(call.message.chat.id, call.message.message_id)
-        markup = get_main_panel(uid)
-        send_temp(call.message.chat.id, uid, MENU_TEXTS["main_menu"], markup, media_key="welcome")
-
-# ==========================================
-# 11. نظام الحقوق الصوتي
-# ==========================================
-@bot.callback_query_handler(func=lambda call: call.data == "start_audio_edit")
-def start_audio_edit(call):
-    uid = call.from_user.id
-    saved = rights_config.get(str(uid))
-    if saved and saved.get("artist"):
-        audio_edit_state[uid] = {'step': 'waiting_for_cover', 'cover_data': None, 'artist': saved['artist'], 'title': saved['title'], 'desc': saved['desc']}
-        text = f"<b>ختم الحقوق</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ الفنان:</b> <code>{saved['artist']}</code>\n<b>↺ الاسم:</b> <code>{saved['title']}</code>\n<b>↺ الوصف:</b> <code>{saved['desc'][:30]}...</code>\n\n<b>↺ أرسل صورة الغلاف الآن (ستستخدم البيانات المحفوظة تلقائياً).</b>"
-    else:
-        audio_edit_state[uid] = {'step': 'waiting_for_cover', 'cover_data': None}
-        text = MENU_TEXTS["start_audio_edit"]
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools"))
-    send_or_edit(call, text, markup, media_key="tools")
-
-def ask_audio_title(message, uid):
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or uid not in audio_edit_state: return
-    if message.text == "إلغاء": return
-    audio_edit_state[uid]['artist'] = message.text.strip()
-    audio_edit_state[uid]['step'] = 'waiting_for_title'
-    clear_temp(message.chat.id, uid)
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools"))
-    msg = send_temp(message.chat.id, uid, "<b>الخطوة 3/5: أرسل اسم الملف (الأغنية):</b>", markup)
-    bot.register_next_step_handler(msg, ask_audio_desc, uid)
-
-def ask_audio_desc(message, uid):
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or uid not in audio_edit_state: return
-    if message.text == "إلغاء": return
-    audio_edit_state[uid]['title'] = message.text.strip()
-    audio_edit_state[uid]['step'] = 'waiting_for_desc'
-    clear_temp(message.chat.id, uid)
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools"))
-    msg = send_temp(message.chat.id, uid, "<b>الخطوة 4/5: أرسل الوصف (كليشة الحقوق أسفل الملف):</b>", markup)
-    bot.register_next_step_handler(msg, ask_audio_file, uid)
-
-def ask_audio_file(message, uid):
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or uid not in audio_edit_state: return
-    if message.text == "إلغاء": return
-    audio_edit_state[uid]['desc'] = message.text.strip()
-    audio_edit_state[uid]['step'] = 'waiting_for_audio'
-    clear_temp(message.chat.id, uid)
-    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools"))
-    send_temp(message.chat.id, uid, "<b>الخطوة 5/5: أرسل ملف الصوت MP3 الآن.</b>", markup)
-
-@bot.message_handler(content_types=['audio', 'document'])
-def handle_audio(message):
-    uid = message.from_user.id
-    if uid in audio_edit_state and audio_edit_state[uid]['step'] == 'waiting_for_audio':
-        safe_delete(message.chat.id, message.message_id)
-        file_id = message.audio.file_id if message.content_type == 'audio' else (message.document.file_id if message.document.mime_type == 'audio/mpeg' else None)
-        if not file_id: return send_temp(message.chat.id, uid, "<b>أرسل MP3.</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="menu_tools")))
-        try:
-            clear_temp(message.chat.id, uid)
-            audio_data = bot.download_file(bot.get_file(file_id).file_path)
-            cover_data = audio_edit_state[uid].get('cover_data')
-            artist = audio_edit_state[uid].get('artist', '@Eror_7')
-            title = audio_edit_state[uid].get('title', 'Red World')
-            desc = audio_edit_state[uid].get('desc', '')
-            
-            rebuilt, cover_jpg = rebuild_audio_with_cover(audio_data, cover_data, title, artist)
-            audio_cache[uid] = {'data': rebuilt, 'cover': cover_jpg, 'artist': artist, 'title': title, 'desc': desc}
-            
-            markup = InlineKeyboardMarkup(row_width=1).add(
-                InlineKeyboardButton("حفظ الحقوق والنشر", callback_data=f"save_publish_audio_{uid}"),
-                InlineKeyboardButton("النشر بدون حفظ", callback_data=f"publish_only_audio_{uid}"),
-                InlineKeyboardButton("التراجع", callback_data="menu_tools"))
-            preview_text = f"<b>معاينة الحقوق</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ الفنان:</b> {artist}\n<b>↺ الاسم:</b> {title}\n<b>↺ الوصف:</b> {desc}\n\n<b>هل تريد حفظ هذه البيانات للمرات القادمة؟</b>"
-            
-            bot.send_audio(message.chat.id, io.BytesIO(rebuilt), title=title, performer=artist, caption=preview_text, thumb=cover_jpg if cover_jpg else None, reply_markup=markup, parse_mode='HTML')
-        except Exception as e: 
-            send_temp(message.chat.id, uid, f"<b>خطأ: {e}</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="menu_tools")))
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("save_publish_audio_") or call.data.startswith("publish_only_audio_"))
-def publish_audio_action(call):
-    action = "save" if call.data.startswith("save") else "only"
-    uid = int(call.data.split("_")[-1])
-    if uid not in audio_cache: return bot.answer_callback_query(call.id, "انتهت صلاحية الجلسة.", show_alert=True)
-    cached = audio_cache[uid]
-    target_channel = user_channels.get(str(uid))
-    if not target_channel: return bot.answer_callback_query(call.id, "لم تقم بربط قناة! استخدم زر (التحقق من الرفع) أولاً.", show_alert=True)
-    try:
-        markup_channel = InlineKeyboardMarkup(row_width=1).add(InlineKeyboardButton("Red World | عالم الأحمر", url=CHANNEL_LINK))
-        bot.send_audio(target_channel, io.BytesIO(cached['data']), title=cached['title'], performer=cached['artist'], caption=cached['desc'] if cached['desc'] else None, thumb=cached['cover'] if cached['cover'] else None, reply_markup=markup_channel, parse_mode='HTML', protect_content=True)
-        if action == "save":
-            rights_config[str(uid)] = {"artist": cached['artist'], "title": cached['title'], "desc": cached['desc']}
-            save_json(RIGHTS_CONFIG_FILE, rights_config)
-            bot.answer_callback_query(call.id, "تم حفظ الحقوق والنشر بنجاح ✅", show_alert=True)
-        else:
-            bot.answer_callback_query(call.id, "تم النشر بدون حفظ الإعدادات.", show_alert=True)
-        if uid in audio_cache: del audio_cache[uid]
-        if uid in audio_edit_state: del audio_edit_state[uid]
-        safe_delete(call.message.chat.id, call.message.message_id)
-        markup = get_main_panel(uid)
-        send_temp(call.message.chat.id, uid, MENU_TEXTS["main_menu"], markup, media_key="welcome")
-    except Exception as e: 
-        bot.answer_callback_query(call.id, f"خطأ أثناء النشر: {e}", show_alert=True)
-        # ==========================================
-# 12. الدردشة Gaski والسورس
-# ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "start_chat_gaski")
 def start_gaski_chat(call):
     chat_state[call.from_user.id] = True
@@ -1280,7 +957,7 @@ def leave_channel(call):
     section_channels(call)
 
 # ==========================================
-# 13. المعالج الشامل لجميع الوسائط (بما فيها التشويش)
+# 11. المعالج الشامل للوسائط والتشغيل النهائي
 # ==========================================
 @bot.message_handler(content_types=['photo', 'video', 'video_note', 'animation'])
 def handle_media(message):
@@ -1322,518 +999,9 @@ def handle_media(message):
         send_temp(message.chat.id, uid, "<b>تم حفظ الوسائط بنجاح ✅</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="admin_media_settings")))
         return
 
-    if uid in audio_edit_state and audio_edit_state[uid].get('step') == 'waiting_for_cover':
-        if message.photo:
-            safe_delete(message.chat.id, message.message_id)
-            try:
-                file_info = bot.get_file(message.photo[-1].file_id)
-                cover_data = bot.download_file(file_info.file_path)
-                audio_edit_state[uid]['cover_data'] = cover_data
-                
-                if audio_edit_state[uid].get('artist'):
-                    audio_edit_state[uid]['step'] = 'waiting_for_audio'
-                    clear_temp(message.chat.id, uid)
-                    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools"))
-                    send_temp(message.chat.id, uid, "<b>تم استلام الغلاف ✅</b>\n\n<b>الآن أرسل ملف الصوت MP3.</b>", markup)
-                else:
-                    audio_edit_state[uid]['step'] = 'waiting_for_artist'
-                    clear_temp(message.chat.id, uid)
-                    markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools"))
-                    msg = send_temp(message.chat.id, uid, "<b>تم استلام الغلاف ✅</b>\n\n<b>الخطوة 2/5: أرسل اسم الفنان:</b>", markup)
-                    bot.register_next_step_handler(msg, ask_audio_title, uid)
-            except Exception as e:
-                send_temp(message.chat.id, uid, f"<b>خطأ: {e}</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="menu_tools")))
-            return
-
-    if uid in image_gen_state and image_gen_state[uid].get('step') == 'waiting_for_photo':
-        if message.photo:
-            safe_delete(message.chat.id, message.message_id)
-            clear_temp(message.chat.id, uid)
-            image_gen_state[uid]['file_id'] = message.photo[-1].file_id
-            image_gen_state[uid]['step'] = 'waiting_category'
-            
-            markup = InlineKeyboardMarkup(row_width=2).add(
-                InlineKeyboardButton("حزين", callback_data="img_cat_حزين"), InlineKeyboardButton("فلسفي", callback_data="img_cat_فلسفي"),
-                InlineKeyboardButton("حب", callback_data="img_cat_حب"), InlineKeyboardButton("اقتباس", callback_data="img_cat_اقتباس"),
-                InlineKeyboardButton("اشتياق", callback_data="img_cat_اشتياق"), InlineKeyboardButton("خذلان", callback_data="img_cat_خذلان"),
-                InlineKeyboardButton("وحدة", callback_data="img_cat_وحدة"), InlineKeyboardButton("صمود", callback_data="img_cat_صمود"),
-                InlineKeyboardButton("التالي", callback_data="img_page_2"),
-                InlineKeyboardButton("رجوع", callback_data="menu_create"))
-            category_text = "<b>تم استلام الصورة بنجاح ✅</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ الخطوة التالية:</b>\n<b>اختر الفئة المناسبة لتصميم العبارة على صورتك.</b>"
-            send_temp(message.chat.id, uid, category_text, markup)
-            return
-
-    if uid in video_gen_state and video_gen_state[uid].get('step') in ['waiting_for_video', 'waiting_for_animation']:
-        if message.video or message.video_note or message.animation:
-            safe_delete(message.chat.id, message.message_id)
-            clear_temp(message.chat.id, uid)
-            if message.video: file_id = message.video.file_id
-            elif message.video_note: file_id = message.video_note.file_id
-            else: file_id = message.animation.file_id
-            
-            video_gen_state[uid]['file_id'] = file_id
-            video_gen_state[uid]['step'] = 'waiting_category'
-            
-            markup = InlineKeyboardMarkup(row_width=2).add(
-                InlineKeyboardButton("حزين", callback_data="vid_cat_حزين"), InlineKeyboardButton("فلسفي", callback_data="vid_cat_فلسفي"),
-                InlineKeyboardButton("حب", callback_data="vid_cat_حب"), InlineKeyboardButton("اقتباس", callback_data="vid_cat_اقتباس"),
-                InlineKeyboardButton("اشتياق", callback_data="vid_cat_اشتياق"), InlineKeyboardButton("خذلان", callback_data="vid_cat_خذلان"),
-                InlineKeyboardButton("وحدة", callback_data="vid_cat_وحدة"), InlineKeyboardButton("صمود", callback_data="vid_cat_صمود"),
-                InlineKeyboardButton("التالي", callback_data="vid_page_2"),
-                InlineKeyboardButton("رجوع", callback_data="menu_create"))
-            category_text = "<b>تم استلام الفيديو/المتحركة بنجاح ✅</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ الخطوة التالية:</b>\n<b>اختر الفئة المناسبة لتصميم العبارة.</b>"
-            send_temp(message.chat.id, uid, category_text, markup)
-            return
-
-    if uid in ad_builder_state and ad_builder_state[uid].get('step') == 'waiting_ad_media_file':
-        data = ad_builder_state[uid]
-        media_type = data['media_type']
-        file_id = None
-        if media_type == 'photo' and message.photo: file_id = message.photo[-1].file_id
-        elif media_type == 'video':
-            if message.video: file_id = message.video.file_id
-            elif message.video_note: file_id = message.video_note.file_id
-        if not file_id:
-            return send_temp(message.chat.id, uid, "<b>عذراً، نوع الملف المرسل لا يطابق اختيارك.</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="menu_tools")))
-        safe_delete(message.chat.id, message.message_id)
-        clear_temp(message.chat.id, uid)
-        
-        data['file_id'] = file_id
-        data['step'] = 'waiting_ad_channel'
-        
-        if publish_channels:
-            markup = InlineKeyboardMarkup(row_width=1)
-            for i, ch in enumerate(publish_channels):
-                markup.add(InlineKeyboardButton(ch['name'], callback_data=f"ad_pub_ch_{i}"))
-            markup.add(InlineKeyboardButton("إلغاء الإعلان", callback_data="menu_tools"))
-            send_temp(message.chat.id, uid, "<b>اختر قناة النشر للإعلان:</b>", markup)
-        else:
-            linked = user_channels.get(str(uid))
-            if not linked:
-                del ad_builder_state[uid]
-                return send_temp(message.chat.id, uid, "<b>لم تقم بربط قناة ولا توجد قنوات نشر مضافة!</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="menu_tools")))
-            data['target_channel'] = linked
-            data['step'] = 'waiting_ad_confirmation'
-            
-            markup = InlineKeyboardMarkup(row_width=1)
-            for btn in data.get('buttons', []):
-                markup.add(InlineKeyboardButton(btn['text'], url=btn['url']))
-            markup.add(InlineKeyboardButton("نعم، تأكيد النشر ✅", callback_data=f"ad_confirm_yes_{uid}"))
-            markup.add(InlineKeyboardButton("تعديل الكليشة 📝", callback_data=f"ad_confirm_edit_{uid}"))
-            markup.add(InlineKeyboardButton("لا، إلغاء ❌", callback_data=f"ad_confirm_no_{uid}"))
-            
-            if media_type == 'photo': bot.send_photo(message.chat.id, file_id, caption=data['ad_text'], reply_markup=markup, parse_mode='HTML')
-            else: bot.send_video(message.chat.id, file_id, caption=data['ad_text'], reply_markup=markup, parse_mode='HTML')
-        return
-
 # ==========================================
-# 14. دوال استقبال أزرار الفئات (الصفحات) والتشويش
-# ==========================================
-@bot.callback_query_handler(func=lambda call: call.data.startswith("img_cat_") or call.data.startswith("vid_cat_"))
-def media_category(call):
-    uid = call.from_user.id
-    is_img = call.data.startswith("img_cat_")
-    cat = call.data.replace("img_cat_", "").replace("vid_cat_", "")
-    
-    if is_img and uid in image_gen_state: 
-        image_gen_state[uid]['category'] = cat
-    elif not is_img and uid in video_gen_state: 
-        video_gen_state[uid]['category'] = cat
-    else: 
-        return bot.answer_callback_query(call.id, "انتهت الجلسة، يرجى إعادة إرسال الوسائط.", show_alert=True)
-        
-    prefix = "img" if is_img else "vid"
-    markup = InlineKeyboardMarkup(row_width=2).add(
-        InlineKeyboardButton("عربي فقط", callback_data=f"{prefix}_lang_عربي"),
-        InlineKeyboardButton("مختلط", callback_data=f"{prefix}_lang_مختلط"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    text = f"<b>الفئة: {cat}</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اختر لغة العبارة.</b>"
-    send_or_edit(call, text, markup, media_key="create")
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("img_page_") or call.data.startswith("vid_page_"))
-def media_pagination(call):
-    uid = call.from_user.id
-    is_img = call.data.startswith("img_page_")
-    page = call.data.split("_")[-1]
-    
-    if page == "2":
-        prefix = "img" if is_img else "vid"
-        markup = InlineKeyboardMarkup(row_width=2).add(
-            InlineKeyboardButton("غموض", callback_data=f"{prefix}_cat_غموض"), InlineKeyboardButton("أمل", callback_data=f"{prefix}_cat_أمل"),
-            InlineKeyboardButton("عتاب", callback_data=f"{prefix}_cat_عتاب"), InlineKeyboardButton("سخرية", callback_data=f"{prefix}_cat_سخرية"),
-            InlineKeyboardButton("ندم", callback_data=f"{prefix}_cat_ندم"), InlineKeyboardButton("تحدي", callback_data=f"{prefix}_cat_تحدي"),
-            InlineKeyboardButton("ذكرى", callback_data=f"{prefix}_cat_ذكرى"), InlineKeyboardButton("صمت", callback_data=f"{prefix}_cat_صمت"),
-            InlineKeyboardButton("التالي", callback_data=f"{prefix}_page_3"),
-            InlineKeyboardButton("السابق", callback_data=f"{prefix}_page_1"),
-            InlineKeyboardButton("رجوع", callback_data="menu_create"))
-        text = "<b>الصفحة 2 من الفئات</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اختر الفئة المناسبة لتصميم العبارة.</b>"
-        send_or_edit(call, text, markup, media_key="create")
-    elif page == "3":
-        prefix = "img" if is_img else "vid"
-        markup = InlineKeyboardMarkup(row_width=1).add(
-            InlineKeyboardButton("فخم", callback_data=f"{prefix}_cat_فخم"),
-            InlineKeyboardButton("الشعر الثقافي", callback_data=f"{prefix}_cat_الشعر الثقافي"),
-            InlineKeyboardButton("شعر عراقي", callback_data=f"{prefix}_cat_شعر عراقي"),
-            InlineKeyboardButton("الجوكر", callback_data=f"{prefix}_cat_الجوكر"),
-            InlineKeyboardButton("القصف", callback_data=f"{prefix}_cat_القصف"),
-            InlineKeyboardButton("السابق", callback_data=f"{prefix}_page_2"),
-            InlineKeyboardButton("رجوع", callback_data="menu_create"))
-        text = "<b>الصفحة 3 من الفئات</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اختر الفئة المناسبة لتصميم العبارة.</b>"
-        send_or_edit(call, text, markup, media_key="create")
-    else:
-        if is_img and uid in image_gen_state:
-            markup = InlineKeyboardMarkup(row_width=2).add(
-                InlineKeyboardButton("حزين", callback_data="img_cat_حزين"), InlineKeyboardButton("فلسفي", callback_data="img_cat_فلسفي"),
-                InlineKeyboardButton("حب", callback_data="img_cat_حب"), InlineKeyboardButton("اقتباس", callback_data="img_cat_اقتباس"),
-                InlineKeyboardButton("اشتياق", callback_data="img_cat_اشتياق"), InlineKeyboardButton("خذلان", callback_data="img_cat_خذلان"),
-                InlineKeyboardButton("وحدة", callback_data="img_cat_وحدة"), InlineKeyboardButton("صمود", callback_data="img_cat_صمود"),
-                InlineKeyboardButton("التالي", callback_data="img_page_2"),
-                InlineKeyboardButton("رجوع", callback_data="menu_create"))
-            text = "<b>تم استلام الصورة بنجاح ✅</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ اختر الفئة المناسبة.</b>"
-            send_or_edit(call, text, markup, media_key="create")
-        elif not is_img and uid in video_gen_state:
-            markup = InlineKeyboardMarkup(row_width=2).add(
-                InlineKeyboardButton("حزين", callback_data="vid_cat_حزين"), InlineKeyboardButton("فلسفي", callback_data="vid_cat_فلسفي"),
-                InlineKeyboardButton("حب", callback_data="vid_cat_حب"), InlineKeyboardButton("اقتباس", callback_data="vid_cat_اقتباس"),
-                InlineKeyboardButton("اشتياق", callback_data="vid_cat_اشتياق"), InlineKeyboardButton("خذلان", callback_data="vid_cat_خذلان"),
-                InlineKeyboardButton("وحدة", callback_data="vid_cat_وحدة"), InlineKeyboardButton("صمود", callback_data="vid_cat_صمود"),
-                InlineKeyboardButton("التالي", callback_data="vid_page_2"),
-                InlineKeyboardButton("رجوع", callback_data="menu_create"))
-            text = "<b>تم استلام الفيديو/المتحركة بنجاح ✅</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ اختر الفئة المناسبة.</b>"
-            send_or_edit(call, text, markup, media_key="create")
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("img_lang_") or call.data.startswith("vid_lang_"))
-def media_language(call):
-    uid = call.from_user.id
-    is_img = call.data.startswith("img_lang_")
-    lang_choice = call.data.replace("img_lang_", "").replace("vid_lang_", "")
-    if is_img and uid in image_gen_state: image_gen_state[uid]['language'] = lang_choice
-    elif not is_img and uid in video_gen_state: video_gen_state[uid]['language'] = lang_choice
-    prefix = "img" if is_img else "vid"
-    markup = InlineKeyboardMarkup(row_width=2).add(
-        InlineKeyboardButton("خط مائل", callback_data=f"{prefix}_fmt_italic"),
-        InlineKeyboardButton("خط غامض", callback_data=f"{prefix}_fmt_bold"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    text = f"<b>اللغة: {lang_choice}</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اختر تنسيق النص.</b>"
-    send_or_edit(call, text, markup, media_key="create")
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("img_fmt_") or call.data.startswith("vid_fmt_"))
-def media_format_and_blur(call):
-    uid = call.from_user.id
-    is_img = call.data.startswith("img_fmt_")
-    fmt = call.data.split("_")[-1]
-    
-    if is_img and uid in image_gen_state: image_gen_state[uid]['format'] = fmt
-    elif not is_img and uid in video_gen_state: video_gen_state[uid]['format'] = fmt
-    else: return bot.answer_callback_query(call.id, "انتهت الجلسة.", show_alert=True)
-    
-    prefix = "img" if is_img else "vid"
-    markup = InlineKeyboardMarkup(row_width=2).add(
-        InlineKeyboardButton("تشويش الصورة (Blur)", callback_data=f"{prefix}_blur_yes"),
-        InlineKeyboardButton("إخفاء بالسبويلر", callback_data=f"{prefix}_blur_spoiler"),
-        InlineKeyboardButton("حماية (منع الحفظ)", callback_data=f"{prefix}_blur_protect"),
-        InlineKeyboardButton("بدون تشويش", callback_data=f"{prefix}_blur_no"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    text = "<b>اختر نظام الحماية</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ تشويش الصورة:</b> يطبق بلور على البكسلات.\n<b>↺ إخفاء بالسبويلر:</b> يظهر مشوش حتى يضغط عليه المشاهد.\n<b>↺ حماية:</b> يمنع الحفظ والتحويل.\n<b>↺ بدون:</b> نشر عادي."
-    send_or_edit(call, text, markup, media_key="create")
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("img_blur_") or call.data.startswith("vid_blur_"))
-def media_blur_step(call):
-    uid = call.from_user.id
-    is_img = call.data.startswith("img_blur_")
-    blur_choice = call.data.split("_")[-1]
-    
-    if is_img and uid in image_gen_state: image_gen_state[uid]['blur'] = blur_choice
-    elif not is_img and uid in video_gen_state: video_gen_state[uid]['blur'] = blur_choice
-    else: return bot.answer_callback_query(call.id, "انتهت الجلسة.", show_alert=True)
-    
-    content_step_state[uid] = {'is_img': is_img}
-    markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("تخطي الوصف", callback_data="skip_desc"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    text = "<b>تغيير الوصف (اختياري)</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ أرسل النص الذي تريده أن يظهر أسفل العبارة.</b>\n\n<b>↺ أو اضغط على زر التخطي للنشر بدون وصف.</b>"
-    send_or_edit(call, text, markup, media_key="create")
-
-@bot.message_handler(func=lambda m: m.from_user.id in content_step_state and 'is_img' in content_step_state[m.from_user.id], content_types=['text'])
-def process_custom_desc(message):
-    uid = message.from_user.id
-    if not message.text or message.text.startswith('/'): return
-    if message.text == "إلغاء": 
-        del content_step_state[uid]
-        return
-    desc_text = message.text.strip()
-    clear_temp(message.chat.id, uid)
-    safe_delete(message.chat.id, message.message_id)
-    is_img = content_step_state[uid]['is_img']
-    del content_step_state[uid]
-    generate_final_preview(message.chat.id, uid, is_img, custom_desc=desc_text)
-
-@bot.callback_query_handler(func=lambda call: call.data == "skip_desc")
-def skip_desc_step(call):
-    uid = call.from_user.id
-    if uid not in content_step_state: return
-    is_img = content_step_state[uid]['is_img']
-    del content_step_state[uid]
-    generate_final_preview(call.message.chat.id, uid, is_img, custom_desc=None)
-
-def generate_final_preview(chat_id, uid, is_img, custom_desc=None):
-    if is_img and uid in image_gen_state: state = image_gen_state[uid]; file_id = state['file_id']; category = state.get('category', 'فلسفي'); lang = state.get('language', 'عربي'); fmt = state.get('format', 'bold'); blur = state.get('blur', 'no'); media_type = 'photo'
-    elif not is_img and uid in video_gen_state: state = video_gen_state[uid]; file_id = state['file_id']; category = state.get('category', 'فلسفي'); lang = state.get('language', 'عربي'); fmt = state.get('format', 'bold'); blur = state.get('blur', 'no'); media_type = 'video'
-    else: return
-    
-    msg = send_temp(chat_id, uid, "<b>جاري توليد العبارة...</b>")
-    category_prompts = {
-        "فخم": "اكتب عبارة فخمة، راقية، وملكية تعكس الفخامة والهيبة (بأسلوب سينمائي).",
-        "الشعر الثقافي": "اكتب بيت شعر ثقافي عميق وهادف يمس القلب والفكر.",
-        "شعر عراقي": "اكتب بيت شعر عراقي أصيل (شعبي أو فصيح) يعكس الطابع العراقي الدافئ.",
-        "الجوكر": "اكتب عبارة جوكرية، مظلمة، ساخرة بجنون، وساخرة من الواقع.",
-        "القصف": "اكتب عبارة قوية جداً، حادة، وقاصفة (بدون شتائم) تعكس القوة والسيطرة."
-    }
-    specific_prompt = category_prompts.get(category, f"اكتب عبارة قصيرة جداً بأسلوب {category}.")
-    lang_instr = "جملة عربية قصيرة ثم ترجمتها الإنجليزية في السطر التالي" if lang == "مختلط" else "باللغة العربية الفصحى"
-    prompt = f"{specific_prompt} ({lang_instr}). بدون إيموجي."
-    try:
-        res = client.chat.completions.create(messages=[{"role": "user", "content": prompt}], model=GROQ_MODEL, max_tokens=150)
-        raw_text = res.choices[0].message.content.strip()
-    except: raw_text = "عبارة تجريبية."
-    final_text = f"<i>{raw_text}</i>" if fmt == "italic" else f"<b>{raw_text}</b>"
-    final_caption = f"<b>{final_text}</b>"
-    if custom_desc: final_caption += f"\n\n{custom_desc}"
-    
-    post_id = str(int(time.time()))
-    pending_posts[post_id] = {'type': media_type, 'file_id': file_id, 'caption': final_caption, 'channel': user_channels.get(str(uid)), 'category': category, 'language': lang, 'format': fmt, 'is_img': is_img, 'custom_button': None, 'custom_desc': custom_desc, 'blur': blur}
-    markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("إضافة زر مخصص للمنشور", callback_data=f"add_btn_{post_id}"),
-        InlineKeyboardButton("تغيير العبارة", callback_data=f"change_caption_{post_id}"),
-        InlineKeyboardButton("تغيير الوصف", callback_data=f"change_desc_{post_id}"),
-        InlineKeyboardButton("تخطي وإكمال النشر", callback_data=f"confirm_{post_id}"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    safe_delete(chat_id, msg.message_id)
-    
-    blur_labels = {"yes": "تشويش الصورة", "spoiler": "سبويلر (إخفاء)", "protect": "حماية (منع الحفظ)", "no": "بدون حماية"}
-    blur_label = blur_labels.get(blur, "بدون حماية")
-    final_preview_caption = f"<b>معاينة [{blur_label}]</b>\n\n{final_caption}"
-        
-    if media_type == 'photo': 
-        if blur == 'spoiler':
-            file_data = bot.download_file(bot.get_file(file_id).file_path)
-            bot.send_photo(chat_id, io.BytesIO(file_data), caption=final_preview_caption, reply_markup=markup, parse_mode='HTML', has_spoiler=True)
-        else:
-            bot.send_photo(chat_id, file_id, caption=final_preview_caption, reply_markup=markup, parse_mode='HTML')
-    else: 
-        if blur == 'spoiler':
-            file_data = bot.download_file(bot.get_file(file_id).file_path)
-            bot.send_video(chat_id, io.BytesIO(file_data), caption=final_preview_caption, reply_markup=markup, parse_mode='HTML', has_spoiler=True)
-        else:
-            bot.send_video(chat_id, file_id, caption=final_preview_caption, reply_markup=markup, parse_mode='HTML')
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("confirm_"))
-def confirm_post(call):
-    post_id = call.data.split("_")[1]
-    if post_id not in pending_posts: return bot.answer_callback_query(call.id, "انتهت الصلاحية.")
-    
-    if publish_channels:
-        markup = InlineKeyboardMarkup(row_width=1)
-        for i, ch in enumerate(publish_channels):
-            markup.add(InlineKeyboardButton(ch['name'], callback_data=f"post_pub_ch_{i}_{post_id}"))
-        markup.add(InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-        send_or_edit(call, "<b>اختر قناة النشر للمحتوى:</b>", markup)
-        return
-    else:
-        data = pending_posts[post_id]
-        markup = None
-        if data.get('custom_button'):
-            markup = InlineKeyboardMarkup().add(InlineKeyboardButton(data['custom_button']['text'], url=data['custom_button']['url']))
-        
-        try:
-            blur_mode = data.get('blur', 'no')
-            kwargs = {'caption': data['caption'], 'reply_markup': markup, 'parse_mode': 'HTML'}
-            
-            if blur_mode == 'protect': kwargs['protect_content'] = True
-            elif blur_mode == 'spoiler': kwargs['has_spoiler'] = True
-
-            if blur_mode == 'spoiler' or blur_mode == 'yes':
-                file_info = bot.get_file(data['file_id'])
-                file_data = bot.download_file(file_info.file_path)
-                if blur_mode == 'yes': file_data = apply_blur_to_image(file_data, 20)
-                if data['type'] == 'photo': bot.send_photo(data['channel'], io.BytesIO(file_data), **kwargs)
-                else: bot.send_video(data['channel'], io.BytesIO(file_data), **kwargs)
-            else:
-                if data['type'] == 'photo': bot.send_photo(data['channel'], data['file_id'], **kwargs)
-                else: bot.send_video(data['channel'], data['file_id'], **kwargs)
-                
-            stats["published_count"] += 1; save_json("stats.json", stats)
-            bot.answer_callback_query(call.id, "تم النشر.")
-            del pending_posts[post_id]
-            main_menu(call)
-        except Exception as e: 
-            bot.answer_callback_query(call.id, f"خطأ: {e}", show_alert=True)
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("post_pub_ch_"))
-def post_publish_to_selected_channel(call):
-    parts = call.data.split("_")
-    idx = int(parts[3])
-    post_id = parts[4]
-    
-    if post_id not in pending_posts: return bot.answer_callback_query(call.id, "انتهت الصلاحية.")
-    data = pending_posts[post_id]
-    target_channel = publish_channels[idx]['id']
-    
-    markup = None
-    if data.get('custom_button'):
-        markup = InlineKeyboardMarkup().add(InlineKeyboardButton(data['custom_button']['text'], url=data['custom_button']['url']))
-    
-    try:
-        blur_mode = data.get('blur', 'no')
-        kwargs = {'caption': data['caption'], 'reply_markup': markup, 'parse_mode': 'HTML'}
-        
-        if blur_mode == 'protect': kwargs['protect_content'] = True
-        elif blur_mode == 'spoiler': kwargs['has_spoiler'] = True
-
-        if blur_mode == 'spoiler' or blur_mode == 'yes':
-            file_info = bot.get_file(data['file_id'])
-            file_data = bot.download_file(file_info.file_path)
-            if blur_mode == 'yes': file_data = apply_blur_to_image(file_data, 20)
-            if data['type'] == 'photo': bot.send_photo(target_channel, io.BytesIO(file_data), **kwargs)
-            else: bot.send_video(target_channel, io.BytesIO(file_data), **kwargs)
-        else:
-            if data['type'] == 'photo': bot.send_photo(target_channel, data['file_id'], **kwargs)
-            else: bot.send_video(target_channel, data['file_id'], **kwargs)
-            
-        stats["published_count"] += 1; save_json("stats.json", stats)
-        bot.answer_callback_query(call.id, f"تم النشر في {publish_channels[idx]['name']} بنجاح! ✅", show_alert=True)
-        del pending_posts[post_id]
-        main_menu(call)
-    except Exception as e: 
-        bot.answer_callback_query(call.id, f"خطأ: {e}", show_alert=True)
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("change_caption_"))
-def change_caption(call):
-    post_id = call.data.split("_")[2]
-    if post_id not in pending_posts: return bot.answer_callback_query(call.id, "انتهت الصلاحية.")
-    data = pending_posts[post_id]
-    bot.answer_callback_query(call.id, "جاري توليد عبارة جديدة...")
-    category = data.get('category', 'فلسفي'); lang = data.get('language', 'عربي'); fmt = data.get('format', 'bold'); file_id = data['file_id']; media_type = data['type']; custom_desc = data.get('custom_desc')
-    
-    category_prompts = {
-        "فخم": "اكتب عبارة فخمة، راقية، وملكية تعكس الفخامة والهيبة (بأسلوب سينمائي).",
-        "الشعر الثقافي": "اكتب بيت شعر ثقافي عميق وهادف يمس القلب والفكر.",
-        "شعر عراقي": "اكتب بيت شعر عراقي أصيل (شعبي أو فصيح) يعكس الطابع العراقي الدافئ.",
-        "الجوكر": "اكتب عبارة جوكرية، مظلمة، ساخرة بجنون، وساخرة من الواقع.",
-        "القصف": "اكتب عبارة قوية جداً، حادة، وقاصفة (بدون شتائم) تعكس القوة والسيطرة."
-    }
-    specific_prompt = category_prompts.get(category, f"اكتب عبارة قصيرة جداً بأسلوب {category}.")
-    lang_instr = "جملة عربية قصيرة ثم ترجمتها الإنجليزية في السطر التالي" if lang == "مختلط" else "باللغة العربية الفصحى"
-    prompt = f"{specific_prompt} ({lang_instr}). بدون إيموجي."
-    
-    try:
-        res = client.chat.completions.create(messages=[{"role": "user", "content": prompt}], model=GROQ_MODEL, max_tokens=150)
-        raw_text = res.choices[0].message.content.strip()
-    except: raw_text = "عبارة تجريبية."
-    final_text = f"<i>{raw_text}</i>" if fmt == "italic" else f"<b>{raw_text}</b>"
-    final_caption = f"<b>{final_text}</b>"
-    if custom_desc: final_caption += f"\n\n{custom_desc}"
-    
-    data['caption'] = final_caption
-    pending_posts[post_id] = data
-    markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("إضافة زر مخصص للمنشور", callback_data=f"add_btn_{post_id}"),
-        InlineKeyboardButton("تغيير العبارة", callback_data=f"change_caption_{post_id}"),
-        InlineKeyboardButton("تغيير الوصف", callback_data=f"change_desc_{post_id}"),
-        InlineKeyboardButton("تخطي وإكمال النشر", callback_data=f"confirm_{post_id}"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    safe_delete(call.message.chat.id, call.message.message_id)
-    if media_type == 'photo': bot.send_photo(call.message.chat.id, file_id, caption=f"<b>معاينة جديدة</b>\n\n{final_caption}", reply_markup=markup, parse_mode='HTML')
-    else: bot.send_video(call.message.chat.id, file_id, caption=f"<b>معاينة جديدة</b>\n\n{final_caption}", reply_markup=markup, parse_mode='HTML')
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("change_desc_"))
-def change_desc(call):
-    post_id = call.data.split("_")[2]
-    if post_id not in pending_posts: return bot.answer_callback_query(call.id, "انتهت الصلاحية.")
-    uid = call.from_user.id
-    data = pending_posts[post_id]
-    content_step_state[uid] = {'is_img': data['is_img'], 'editing_post_id': post_id}
-    
-    markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("تخطي وحذف الوصف", callback_data=f"skip_edit_desc_{post_id}"),
-        InlineKeyboardButton("إلغاء", callback_data=f"confirm_{post_id}"))
-    text = "<b>تغيير الوصف</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>↺ أرسل الوصف الجديد الآن.</b>\n\n<b>↺ أو اضغط على زر التخطي لحذف الوصف.</b>"
-    send_or_edit(call, text, markup)
-    msg = send_temp(call.message.chat.id, uid, "<b>في انتظار الوصف الجديد...</b>", None)
-    bot.register_next_step_handler(msg, process_edit_desc, post_id, msg.message_id)
-
-def process_edit_desc(message, post_id, msg_id_to_delete):
-    uid = message.from_user.id
-    safe_delete(message.chat.id, message.message_id)
-    safe_delete(message.chat.id, msg_id_to_delete)
-    if not message.text or post_id not in pending_posts: return
-    clear_temp(message.chat.id, uid)
-    data = pending_posts[post_id]
-    data['custom_desc'] = message.text.strip()
-    base_caption = data['caption'].split('\n\n')[0]
-    data['caption'] = f"{base_caption}\n\n{data['custom_desc']}"
-    pending_posts[post_id] = data
-    if uid in content_step_state: del content_step_state[uid]
-    markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("إضافة زر مخصص للمنشور", callback_data=f"add_btn_{post_id}"),
-        InlineKeyboardButton("تغيير العبارة", callback_data=f"change_caption_{post_id}"),
-        InlineKeyboardButton("تغيير الوصف", callback_data=f"change_desc_{post_id}"),
-        InlineKeyboardButton("تخطي وإكمال النشر", callback_data=f"confirm_{post_id}"),
-        InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    if data['type'] == 'photo': bot.send_photo(message.chat.id, data['file_id'], caption=f"<b>معاينة بعد التعديل</b>\n\n{data['caption']}", reply_markup=markup, parse_mode='HTML')
-    else: bot.send_video(message.chat.id, data['file_id'], caption=f"<b>معاينة بعد التعديل</b>\n\n{data['caption']}", reply_markup=markup, parse_mode='HTML')
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("skip_edit_desc_"))
-def skip_edit_desc(call):
-    post_id = call.data.replace("skip_edit_desc_", "")
-    if post_id not in pending_posts: return bot.answer_callback_query(call.id, "انتهت الصلاحية.")
-    data = pending_posts[post_id]
-    data['custom_desc'] = None
-    data['caption'] = data['caption'].split('\n\n')[0]
-    pending_posts[post_id] = data
-    bot.answer_callback_query(call.id, "تم حذف الوصف.")
-    call.data = f"confirm_{post_id}"
-    confirm_post(call)
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith("add_btn_"))
-def ask_button_text(call):
-    post_id = call.data.split("_")[2]
-    if post_id not in pending_posts: return bot.answer_callback_query(call.id, "انتهت الصلاحية.")
-    bot.answer_callback_query(call.id)
-    uid = call.from_user.id
-    safe_delete(call.message.chat.id, call.message.message_id)
-    msg = send_temp(call.message.chat.id, uid, "<b>أرسل اسم الزر (النص الذي سيظهر عليه):</b>\n\n<b>مثال: انضم للقناة</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="main_menu")))
-    bot.register_next_step_handler(msg, ask_button_link, post_id, msg.message_id)
-
-def ask_button_link(message, post_id, msg_id_to_delete):
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or message.text == "إلغاء" or post_id not in pending_posts: return
-    uid = message.from_user.id
-    pending_posts[post_id]['temp_btn_text'] = message.text.strip()
-    clear_temp(message.chat.id, uid)
-    safe_delete(message.chat.id, msg_id_to_delete)
-    msg = send_temp(message.chat.id, uid, "<b>أرسل رابط الزر (يجب أن يبدأ بـ http أو https):</b>", InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء", callback_data="main_menu")))
-    bot.register_next_step_handler(msg, save_button_and_preview, post_id, msg.message_id)
-
-def save_button_and_preview(message, post_id, msg_id_to_delete):
-    safe_delete(message.chat.id, message.message_id)
-    if not message.text or message.text == "إلغاء" or post_id not in pending_posts: return
-    uid = message.from_user.id
-    link = message.text.strip()
-    if not (link.startswith("http://") or link.startswith("https://")):
-        return send_temp(message.chat.id, uid, "<b>الرابط غير صحيح. يجب أن يبدأ بـ http أو https.</b>")
-    data = pending_posts[post_id]
-    data['custom_button'] = {'text': data['temp_btn_text'], 'url': link}
-    clear_temp(message.chat.id, uid)
-    safe_delete(message.chat.id, msg_id_to_delete)
-    markup = InlineKeyboardMarkup(row_width=1)
-    markup.add(InlineKeyboardButton(data['custom_button']['text'], url=data['custom_button']['url']))
-    markup.add(InlineKeyboardButton("نشر الآن", callback_data=f"confirm_{post_id}"), InlineKeyboardButton("إلغاء", callback_data="main_menu"))
-    if data['type'] == 'photo': bot.send_photo(message.chat.id, data['file_id'], caption=f"<b>معاينة نهائية</b>\n\n{data['caption']}", reply_markup=markup, parse_mode='HTML')
-    else: bot.send_video(message.chat.id, data['file_id'], caption=f"<b>معاينة نهائية</b>\n\n{data['caption']}", reply_markup=markup, parse_mode='HTML')
-
-# ==========================================
-# 15. التشغيل
+# 12. التشغيل
 # ==========================================
 print("Red World Bot is running...")
 bot.infinity_polling()
+            print(f"خطأ في إرسال رسالة التحقق التلقائي: {e}")
