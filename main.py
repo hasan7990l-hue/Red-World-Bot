@@ -15,7 +15,7 @@ GROQ_API_KEY   = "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"
 ADMIN_ID = 8456056018
 CHANNEL_LINK = "https://t.me/Eror_7"
 GROQ_MODEL = "llama-3.3-70b-versatile"   # ✅ موديل صحيح ومتاح في Groq
-BOT_VERSION = "2.1.1"
+BOT_VERSION = "2.2.0"
 
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = Groq(api_key=GROQ_API_KEY)
@@ -185,7 +185,6 @@ def send_temp(chat_id, uid, text, markup=None, media_key=None, track=True):
             sent = bot.send_message(chat_id, text, reply_markup=markup, parse_mode='HTML')
         except Exception as e:
             print(f"[send_temp message fail] {e}")
-            # fallback: نص عادي بدون HTML
             try:
                 plain = re.sub(r'<[^>]+>', '', text)
                 sent = bot.send_message(chat_id, plain, reply_markup=markup)
@@ -197,36 +196,30 @@ def send_temp(chat_id, uid, text, markup=None, media_key=None, track=True):
     return sent
 
 def send_or_edit(call, text, markup, media_key=None):
-    """محاولة تعديل الرسالة الحالية أولاً، ثم fallback للحذف والإرسال."""
     uid = call.from_user.id
     chat_id = call.message.chat.id
     mid = call.message.message_id
     file_id = config_data.get("media", {}).get(media_key) if media_key else None
 
-    # 1) محاولة التعديل في المكان
     try:
         if file_id:
-            # لو الرسالة الحالية صورة/فيديو نعدل الكابشن
             try:
                 bot.edit_message_caption(chat_id=chat_id, message_id=mid,
                                           caption=text, reply_markup=markup, parse_mode='HTML')
                 return call.message
             except Exception:
-                pass  # لو ما كانت رسالة وسائط، ننتقل للخيار الآخر
-        # نص عادي
+                pass 
         bot.edit_message_text(chat_id=chat_id, message_id=mid,
                               text=text, reply_markup=markup, parse_mode='HTML')
         return call.message
     except Exception as e:
         print(f"[send_or_edit edit fail] {e}")
 
-    # 2) fallback: احذف وأرسل جديد
     safe_delete(chat_id, mid)
     clear_temp(chat_id, uid)
     return send_temp(chat_id, uid, text, markup, media_key)
 
 def format_ai_response(text):
-    """تحويل Markdown إلى HTML بأمان."""
     if not text: return ""
     text = html.escape(text)                                # ✅ حماية HTML
     text = re.sub(r'\*\*(.*?)\*\*', r'<b>\1</b>', text)
@@ -276,7 +269,7 @@ def auto_verify_channel(message: ChatMemberUpdated):
                 f"<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n"
                 f"<b>↺ القناة:</b> {html.escape(chat_title)}\n"
                 f"<b>↺ الآيدي:</b> <code>{chat_id}</code>\n\n"
-                f"<b>↺ يمكنك الآن العودة للبوت وإدارة قناتك بسهولة.</b>")
+                f"<b>↺ تم ربط القناة بحسابك تلقائياً، ويمكنك الآن العودة للبوت لإدارتها.</b>")
         markup = InlineKeyboardMarkup().add(InlineKeyboardButton("العودة للقائمة الرئيسية", callback_data="main_menu"))
         bot.send_message(user_id, text, reply_markup=markup, parse_mode='HTML')
         send_admin_notification(message.from_user, "promote", "تم رفع البوت مشرفاً في قناة جديدة (تلقائي)")
@@ -311,11 +304,7 @@ def send_welcome(message):
                          f"<b>بوابة مغلقة</b>\n\n<b>عذراً {mention}، يجب عليك الاشتراك في القنوات التالية أولاً لتتمكن من استخدام البوت.</b>",
                          markup, media_key="force_sub")
 
-    bot_username = bot.get_me().username
-    add_to_channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=post_messages+edit_messages+delete_messages"
-
     markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("أضف البوت لقناتك (تحقق تلقائي)", url=add_to_channel_url),
         InlineKeyboardButton("المبرمج", url=f"tg://user?id={ADMIN_ID}"))
 
     welcome_text = MENU_TEXTS["welcome"].replace("مرحباً بك", f"مرحباً بك {mention}")
@@ -375,15 +364,15 @@ def section_production(call):
 def section_channels(call):
     try: bot.answer_callback_query(call.id)
     except: pass
-    bot_username = bot.get_me().username
-    add_to_channel_url = f"https://t.me/{bot_username}?startchannel=true&admin=post_messages+edit_messages+delete_messages"
+    
+    # تم إزالة زر "أضف البوت لقناتك" بناءً على طلبك
     markup = InlineKeyboardMarkup(row_width=1).add(
-        InlineKeyboardButton("أضف البوت لقناتك (تحقق تلقائي)", url=add_to_channel_url),
-        InlineKeyboardButton("إضافة قناة نشر", callback_data="user_add_publish_channel"),
-        InlineKeyboardButton("مغادرة القناة", callback_data="leave_channel"),
+        InlineKeyboardButton("إضافة قناة نشر جديدة", callback_data="user_add_publish_channel"),
+        InlineKeyboardButton("إدارة قنواتك المضافة", callback_data="manage_user_channels"),
+        InlineKeyboardButton("مغادرة القناة الحالية", callback_data="leave_channel"),
         InlineKeyboardButton("رجوع", callback_data="main_menu")
     )
-    text = "<b>إدارة القنوات</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اختر الإجراء المطلوب:</b>\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>"
+    text = "<b>إدارة القنوات</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اختر الإجراء المطلوب:</b>\n\n<b>ملاحظة:</b> لتفعيل قناة جديدة تلقائياً، فقط قم برفع البوت مشرفاً فيها وسيتم تفعيلها فوراً.\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>"
     send_or_edit(call, text, markup, media_key="welcome")
 
 @bot.callback_query_handler(func=lambda call: call.data == "section_system")
@@ -404,52 +393,107 @@ def user_add_publish_channel(call):
     try: bot.answer_callback_query(call.id)
     except: pass
     uid = call.from_user.id
+    
     text = "<b>إضافة قناة نشر جديدة</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>أرسل معرف القناة الآن (مثلاً: @MyChannel).</b>\n\n<b>ملاحظة: يجب أن يكون البوت مشرفاً في القناة.</b>"
     markup = InlineKeyboardMarkup().add(InlineKeyboardButton("إلغاء والرجوع", callback_data="section_channels"))
-    send_or_edit(call, text, markup)
-    msg = send_temp(call.message.chat.id, uid, "<b>في انتظار معرف القناة...</b>", None, track=False)
+    
+    safe_delete(call.message.chat.id, call.message.message_id)
+    msg = send_temp(call.message.chat.id, uid, text, markup, track=False)
+    
     if msg:
-        bot.register_next_step_handler(msg, save_user_publish_channel, msg.message_id, uid)
+        bot.register_next_step_handler(msg, save_user_publish_channel, uid, msg.message_id)
 
-def save_user_publish_channel(message, msg_id_to_delete, uid):
+def save_user_publish_channel(message, uid, waiting_msg_id):
     if not message: return
     safe_delete(message.chat.id, message.message_id)
+    safe_delete(message.chat.id, waiting_msg_id)
+    
     if message.from_user.id != uid: return
     if not message.text or message.text == "إلغاء": return
-    safe_delete(message.chat.id, msg_id_to_delete)
+    
     channel_input = message.text.strip()
     if not channel_input.startswith('@'): channel_input = '@' + channel_input
 
+    # فلترة التكرار
     for ch in publish_channels:
         if ch['id'].lower() == channel_input.lower():
-            return send_temp(message.chat.id, uid,
-                             f"<b>هذه القناة مضافة مسبقاً في قائمة النشر:</b> {html.escape(ch['name'])}",
-                             InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_channels")))
+            markup = InlineKeyboardMarkup(row_width=1).add(
+                InlineKeyboardButton("حاول مرة أخرى 🔄", callback_data="user_add_publish_channel"),
+                InlineKeyboardButton("رجوع للقائمة", callback_data="section_channels")
+            )
+            return send_temp(message.chat.id, uid, 
+                             f"<b>⚠️ هذه القناة مضافة مسبقاً:</b>\n{html.escape(ch['name'])}\n\n<b>لا يمكنك إضافتها مرتين، يرجى إرسال قناة أخرى.</b>",
+                             markup)
 
+    # التحقق من صلاحيات البوت
     try:
         chat = bot.get_chat(channel_input)
         channel_name = chat.title or channel_input
-    except:
-        channel_name = channel_input
-
-    try:
+        
         bot_member = bot.get_chat_member(channel_input, bot.get_me().id)
         if bot_member.status not in ['administrator', 'creator']:
+            markup = InlineKeyboardMarkup(row_width=1).add(
+                InlineKeyboardButton("حاول مرة أخرى 🔄", callback_data="user_add_publish_channel"),
+                InlineKeyboardButton("رجوع للقائمة", callback_data="section_channels")
+            )
             return send_temp(message.chat.id, uid,
-                             "<b>خطأ: البوت ليس مشرفاً في هذه القناة.</b>",
-                             InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_channels")))
+                             "<b>❌ خطأ: البوت ليس مشرفاً في هذه القناة.</b>\n\nيرجى رفع البوت مشرفاً أولاً.",
+                             markup)
+                             
     except Exception as e:
+        markup = InlineKeyboardMarkup(row_width=1).add(
+            InlineKeyboardButton("حاول مرة أخرى 🔄", callback_data="user_add_publish_channel"),
+            InlineKeyboardButton("رجوع للقائمة", callback_data="section_channels")
+        )
         return send_temp(message.chat.id, uid,
-                         f"<b>خطأ في الوصول للقناة:</b> {html.escape(str(e))}",
-                         InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_channels")))
+                         f"<b>❌ خطأ في الوصول للقناة:</b>\n{html.escape(str(e))}\n\nيرجى التأكد من المعرف أو رفع البوت مشرفاً.",
+                         markup)
 
+    # حفظ القناة بنجاح
     publish_channels.append({"id": channel_input, "name": channel_name})
     save_json(PUBLISH_CHANNELS_FILE, publish_channels)
+    
+    markup = InlineKeyboardMarkup(row_width=1).add(
+        InlineKeyboardButton("إضافة قناة أخرى", callback_data="user_add_publish_channel"),
+        InlineKeyboardButton("رجوع للقائمة", callback_data="section_channels")
+    )
     send_temp(message.chat.id, uid,
-              f"<b>تم إضافة قناة النشر:</b> {html.escape(channel_name)}\n<b>الآن يمكنك اختيارها عند النشر.</b>",
-              InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_channels")))
+              f"<b>✅ تم إضافة قناة النشر بنجاح:</b>\n{html.escape(channel_name)}\n\n<b>الآن يمكنك اختيارها عند النشر.</b>",
+              markup)
 
-@bot.callback_query_handler(func=lambda call: call.data == "bot_glance")
+@bot.callback_query_handler(func=lambda call: call.data == "manage_user_channels")
+def manage_user_channels(call):
+    try: bot.answer_callback_query(call.id)
+    except: pass
+    uid = call.from_user.id
+    
+    if not publish_channels:
+        markup = InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_channels"))
+        return send_or_edit(call, "<b>لا توجد قنوات مضافة حالياً.</b>", markup)
+
+    markup = InlineKeyboardMarkup(row_width=1)
+    for i, ch in enumerate(publish_channels):
+        markup.add(InlineKeyboardButton(f"❌ حذف {ch['name']}", callback_data=f"remove_pub_ch_{i}"))
+    markup.add(InlineKeyboardButton("رجوع", callback_data="section_channels"))
+    
+    text = "<b>قنواتك المضافة حالياً:</b>\n<b>━━━━━━━━━━━━━━━━━━━━</b>\n\n<b>اضغط على القناة لحذفها من القائمة:</b>"
+    send_or_edit(call, text, markup, media_key="welcome")
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("remove_pub_ch_"))
+def remove_publish_channel(call):
+    try: bot.answer_callback_query(call.id)
+    except: pass
+    try:
+        idx = int(call.data.split("_")[3])
+    except:
+        return
+        
+    if idx < len(publish_channels):
+        removed = publish_channels.pop(idx)
+        save_json(PUBLISH_CHANNELS_FILE, publish_channels)
+        bot.answer_callback_query(call.id, f"تم حذف {removed['name']} بنجاح.")
+    manage_user_channels(call)
+    @bot.callback_query_handler(func=lambda call: call.data == "bot_glance")
 def bot_glance(call):
     try: bot.answer_callback_query(call.id)
     except: pass
@@ -490,7 +534,8 @@ def invite_link(call):
             f"<b>يمكنك نسخ الرابط بالضغط عليه.</b>\n\n<b>━━━━━━━━━━━━━━━━━━━━</b>")
     markup = InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="section_system"))
     send_or_edit(call, text, markup, media_key="welcome")
-    # ==========================================
+
+# ==========================================
 # 7. لوحة المطور
 # ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "admin_panel")
@@ -782,8 +827,7 @@ def save_new_channel(message, msg_id_to_delete):
     send_temp(message.chat.id, ADMIN_ID,
               f"<b>تم إضافة القناة للاشتراك الإجباري:</b> {html.escape(channel_name)}",
               InlineKeyboardMarkup().add(InlineKeyboardButton("رجوع", callback_data="admin_channels")))
-
-@bot.callback_query_handler(func=lambda call: call.data == "admin_broadcast")
+    @bot.callback_query_handler(func=lambda call: call.data == "admin_broadcast")
 def admin_broadcast(call):
     try: bot.answer_callback_query(call.id)
     except: pass
@@ -802,7 +846,7 @@ def do_broadcast(message, msg_id_to_delete):
     if not message.text or message.text == "إلغاء": return
     safe_delete(message.chat.id, msg_id_to_delete)
     success, failed = 0, 0
-    safe_body = html.escape(message.text)  # ✅ حماية HTML
+    safe_body = html.escape(message.text)
     msg = send_temp(message.chat.id, ADMIN_ID, "<b>جاري الإذاعة...</b>", track=False)
     for uid in list(user_settings.keys()):
         try:
@@ -1015,7 +1059,8 @@ def execute_delete_btn(call):
     bot.answer_callback_query(call.id, "تم حذف الزر بنجاح.")
     call.data = "admin_custom_buttons"
     admin_custom_buttons(call)
-    # ==========================================
+
+# ==========================================
 # 9. إنشاء المحتوى
 # ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "menu_create")
@@ -1105,19 +1150,15 @@ def handle_chat_message(message):
         answer = res.choices[0].message.content
         formatted_answer = format_ai_response(answer)
 
-        if msg:
-            safe_delete(message.chat.id, msg.message_id)
+        if msg: safe_delete(message.chat.id, msg.message_id)
         sent_reply = bot.send_message(message.chat.id, formatted_answer,
                                        reply_markup=InlineKeyboardMarkup().add(InlineKeyboardButton("إنهاء الدردشة", callback_data="section_production")),
                                        parse_mode='HTML')
         track_temp(uid, sent_reply.message_id)
     except Exception as e:
-        if msg:
-            safe_delete(message.chat.id, msg.message_id)
-        try:
-            bot.send_message(message.chat.id, f"<b>خطأ:</b> {html.escape(str(e))}", parse_mode='HTML')
-        except:
-            bot.send_message(message.chat.id, f"خطأ: {e}")
+        if msg: safe_delete(message.chat.id, msg.message_id)
+        try: bot.send_message(message.chat.id, f"<b>خطأ:</b> {html.escape(str(e))}", parse_mode='HTML')
+        except: bot.send_message(message.chat.id, f"خطأ: {e}")
 
 @bot.callback_query_handler(func=lambda call: call.data == "show_source")
 def show_source(call):
@@ -1153,7 +1194,6 @@ def leave_channel(call):
 def handle_media(message):
     uid = message.from_user.id
 
-    # تجاهل الوسائط إذا كان المستخدم في دردشة Gaski (معالج الدردشة يتولاها)
     if uid in chat_state:
         return
 
@@ -1202,19 +1242,15 @@ def handle_media(message):
 # ==========================================
 @bot.callback_query_handler(func=lambda call: True)
 def fallback_callback(call):
-    """يرد على أي كولباك لم يطابقه أي معالج، ويطبع في console للتشخيص."""
     print(f"⚠️ [UNHANDLED CALLBACK] data='{call.data}' from={call.from_user.id}")
-    try:
-        bot.answer_callback_query(call.id, "هذا الزر غير مفعّل حالياً.", show_alert=False)
-    except:
-        pass
+    try: bot.answer_callback_query(call.id, "هذا الزر غير مفعّل حالياً.", show_alert=False)
+    except: pass
 
 # ==========================================
 # 13. التشغيل
 # ==========================================
 if __name__ == "__main__":
     print(f"Red World Bot v{BOT_VERSION} is running...")
-    # ✅ إزالة أي webhook قديم يمنع polling
     try:
         bot.remove_webhook()
         print("Webhook removed successfully.")
