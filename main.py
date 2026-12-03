@@ -264,7 +264,7 @@ def check_sub(call):
     else: 
         bot.answer_callback_query(call.id, "لم تشترك في جميع القنوات بعد.", show_alert=True)
 
-@bot.callback_query_handler(func=lambda call: call.data == "verify_channel")
+@bot.callback_query_handler(func=lambda call: "verify_channel" in call.data)
 def verify_channel(call):
     bot.answer_callback_query(call.id, "جاري الفحص...")
     uid = call.from_user.id
